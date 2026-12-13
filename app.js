@@ -3,12 +3,9 @@ const state = {
   pin: '',
   unlocked: false,
   lastHiddenAt: null,
-  member: localStorage.getItem('stcg_member') || '',
   hideBalance: localStorage.getItem('stcg_hide_bal') === '1',
   tab: 'dashboard',
   month: getTodayMonth(),
-  reportMemberFilter: 'ALL',
-  members: ['Chồng', 'Vợ'],
   sheetUrl: '',
   accounts: [],
   categories: [],
@@ -73,7 +70,6 @@ async function callApi(action, payload = {}) {
 function applyServerData(data) {
   if (!data) return;
   if (data.month) state.month = data.month;
-  if (data.members) state.members = data.members;
   if (data.sheet_url) state.sheetUrl = data.sheet_url;
   if (data.accounts) state.accounts = data.accounts;
   if (data.categories) state.categories = data.categories;
@@ -83,7 +79,7 @@ function applyServerData(data) {
   document.getElementById('monthDisplay').textContent = fmtDisplayMonth(state.month);
 }
 
-/* ==================== KHÓA PIN & TỰ KHÓA (6B) ==================== */
+/* ==================== KHÓA PIN & TỰ KHÓA ==================== */
 let pinBuffer = '';
 
 function updatePinDots() {
@@ -121,12 +117,6 @@ async function verifyPinAndEnter() {
     state.unlocked = true;
     document.getElementById('pinScreen').classList.add('hidden');
     document.getElementById('appShell').classList.remove('hidden');
-
-    if (!state.member || !state.members.includes(state.member)) {
-      openMemberPicker();
-    } else {
-      document.getElementById('activeMemberBadge').textContent = state.member;
-    }
     renderCurrentTab();
   } catch (err) {
     pinBuffer = '';
@@ -145,9 +135,6 @@ function lockApp() {
   document.getElementById('pinError').textContent = '';
   document.getElementById('appShell').classList.add('hidden');
   document.getElementById('pinScreen').classList.remove('hidden');
-  document.getElementById('pinMemberLabel').textContent = state.member
-    ? `Xin chào ${state.member} — Nhập mã PIN 6 số`
-    : 'Nhập mã PIN 6 số để mở khóa';
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -160,26 +147,6 @@ document.addEventListener('visibilitychange', () => {
     }
   }
 });
-
-function openMemberPicker() {
-  const modal = document.getElementById('memberModal');
-  const list = document.getElementById('memberChoiceList');
-  list.innerHTML = state.members.map(m => `
-    <button onclick="selectMember('${m.replace(/'/g, "\\'")}')" class="w-full py-3 rounded-xl bg-blue-50 text-blue-700 font-semibold active:bg-blue-100">${m}</button>
-  `).join('');
-  modal.classList.remove('hidden');
-  modal.classList.add('flex');
-}
-
-function selectMember(name) {
-  state.member = name;
-  localStorage.setItem('stcg_member', name);
-  document.getElementById('activeMemberBadge').textContent = name;
-  const modal = document.getElementById('memberModal');
-  modal.classList.add('hidden');
-  modal.classList.remove('flex');
-  renderCurrentTab();
-}
 
 /* ==================== ĐIỀU HƯỚNG & ĐỒNG BỘ ==================== */
 function switchTab(tabName) {
@@ -240,10 +207,9 @@ function renderCurrentTab() {
 function getCategoryById(id) { return state.categories.find(c => c.id === id); }
 function getAccountById(id) { return state.accounts.find(a => a.id === id); }
 
-function getMonthlyTotals(memberFilter = 'ALL') {
+function getMonthlyTotals() {
   let income = 0, expense = 0;
   state.transactions.forEach(tx => {
-    if (memberFilter !== 'ALL' && tx.created_by !== memberFilter) return;
     if (tx.type === 'INCOME') income += Number(tx.amount) || 0;
     if (tx.type === 'EXPENSE') expense += Number(tx.amount) || 0;
   });
@@ -251,7 +217,6 @@ function getMonthlyTotals(memberFilter = 'ALL') {
 }
 
 function getCategorySpentInMonth(catId) {
-  // Gom cả hạng mục cha và toàn bộ hạng mục con của nó
   const childIds = state.categories.filter(c => c.parent_id === catId).map(c => c.id);
   const validIds = new Set([catId, ...childIds]);
   return state.transactions
@@ -292,7 +257,6 @@ function renderDashboard(el) {
     : recentTx.map(renderTxRow).join('');
 
   el.innerHTML = `
-    <!-- Thẻ Tổng tài sản -->
     <div class="rounded-3xl bg-gradient-to-br from-[#0088FF] to-[#005FCC] text-white p-5 shadow-md">
       <div class="flex items-center justify-between">
         <span class="text-xs text-blue-100 font-medium">Tổng tài sản ròng</span>
@@ -311,7 +275,6 @@ function renderDashboard(el) {
       </div>
     </div>
 
-    <!-- Tình hình Thu Chi tháng -->
     <div class="bg-white rounded-2xl p-4 shadow-sm">
       <div class="flex justify-between items-center mb-3">
         <h3 class="font-bold text-sm text-slate-700">Tình hình thu chi tháng ${fmtDisplayMonth(state.month)}</h3>
@@ -329,7 +292,6 @@ function renderDashboard(el) {
       </div>
     </div>
 
-    <!-- Hạn mức chi tiêu -->
     <div class="bg-white rounded-2xl p-4 shadow-sm space-y-3">
       <div class="flex justify-between items-center">
         <h3 class="font-bold text-sm text-slate-700">Hạn mức chi tiêu</h3>
@@ -338,7 +300,6 @@ function renderDashboard(el) {
       ${budgetsHtml}
     </div>
 
-    <!-- Giao dịch gần đây -->
     <div class="bg-white rounded-2xl p-4 shadow-sm">
       <h3 class="font-bold text-sm text-slate-700 mb-2">Giao dịch trong tháng (${state.transactions.length})</h3>
       <div class="divide-y divide-slate-100">${txHtml}</div>
@@ -383,7 +344,6 @@ function renderTxRow(tx) {
       </div>
       <div class="text-right shrink-0 ml-2">
         <div class="font-bold text-sm ${colorClass}">${sign}${fmtMoney(tx.amount)}</div>
-        <div class="text-[10px] text-slate-400">${tx.created_by || ''}</div>
       </div>
     </div>`;
 }
@@ -438,18 +398,11 @@ function renderAccounts(el) {
 
 /* ==================== TAB 4: BÁO CÁO (CHART.JS) ==================== */
 function renderReports(el) {
-  const memberBtns = ['ALL', ...state.members].map(m => `
-    <button onclick="setReportFilter('${m}')" class="px-3 py-1.5 rounded-full text-xs font-semibold ${state.reportMemberFilter === m ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border'}">
-      ${m === 'ALL' ? 'Cả nhà' : m}
-    </button>`).join('');
+  const totals = getMonthlyTotals();
 
-  const totals = getMonthlyTotals(state.reportMemberFilter);
-
-  // Gom chi tiêu theo Hạng mục CHA
   const parentMap = {};
   state.transactions.forEach(tx => {
     if (tx.type !== 'EXPENSE') return;
-    if (state.reportMemberFilter !== 'ALL' && tx.created_by !== state.reportMemberFilter) return;
     const cat = getCategoryById(tx.category_id);
     const parent = (cat && cat.parent_id) ? getCategoryById(cat.parent_id) : cat;
     const key = parent ? parent.id : 'other';
@@ -467,8 +420,6 @@ function renderReports(el) {
   const breakdown = Object.values(parentMap).sort((a, b) => b.amount - a.amount);
 
   el.innerHTML = `
-    <div class="flex gap-2 overflow-x-auto hide-scrollbar">${memberBtns}</div>
-
     <div class="bg-white rounded-2xl p-4 shadow-sm">
       <h3 class="font-bold text-sm text-slate-700 mb-3">Phân tích chi tiêu (${fmtDisplayMonth(state.month)})</h3>
       ${breakdown.length === 0
@@ -526,31 +477,15 @@ function renderReports(el) {
   });
 }
 
-function setReportFilter(m) {
-  state.reportMemberFilter = m;
-  renderCurrentTab();
-}
-
 /* ==================== TAB 5: KHÁC & CÀI ĐẶT ==================== */
 function renderMore(el) {
   el.innerHTML = `
-    <div class="bg-white rounded-2xl p-4 shadow-sm flex items-center justify-between">
-      <div>
-        <div class="text-xs text-slate-400">Đang đăng nhập với tư cách</div>
-        <div class="text-base font-bold text-slate-800">${state.member || 'Chưa chọn'}</div>
-      </div>
-      <button onclick="openMemberPicker()" class="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-600 text-xs font-semibold">Đổi người</button>
-    </div>
-
     <div class="bg-white rounded-2xl divide-y divide-slate-100 shadow-sm overflow-hidden text-sm font-medium">
       <button onclick="openBudgetModal()" class="w-full px-4 py-3.5 flex items-center justify-between active:bg-slate-50">
         <span>🎯 Thiết lập Hạn mức chi tiêu tháng</span><span class="text-slate-400">›</span>
       </button>
       <button onclick="openCategoryModal()" class="w-full px-4 py-3.5 flex items-center justify-between active:bg-slate-50">
         <span>🏷️ Thêm Hạng mục Thu / Chi mới</span><span class="text-slate-400">›</span>
-      </button>
-      <button onclick="openEditMembersModal()" class="w-full px-4 py-3.5 flex items-center justify-between active:bg-slate-50">
-        <span>👨‍👩‍👦 Quản lý tên thành viên gia đình</span><span class="text-slate-400">›</span>
       </button>
       ${state.sheetUrl ? `
         <a href="${state.sheetUrl}" target="_blank" class="w-full px-4 py-3.5 flex items-center justify-between active:bg-slate-50 text-emerald-600">
@@ -672,7 +607,6 @@ function setTxType(type) {
   if (type === 'EXPENSE' || type === 'INCOME') populateCategorySelect(type);
 }
 
-// Máy tính cộng trừ nhanh an toàn
 function appendCalc(tok) {
   const inp = document.getElementById('txAmount');
   inp.value = inp.value + tok;
@@ -711,7 +645,7 @@ async function submitManualTx() {
     to_account_id,
     category_id: (state.txType === 'EXPENSE' || state.txType === 'INCOME') ? document.getElementById('txCategory').value : '',
     note: document.getElementById('txNote').value.trim(),
-    created_by: state.member || 'Gia đình',
+    created_by: '',
     source: 'MANUAL'
   };
 
@@ -769,7 +703,6 @@ function handleBillFileSelect(ev) {
   reader.onload = e => {
     const img = new Image();
     img.onload = () => {
-      // Nén ảnh tối đa cạnh 1024px để gửi siêu nhanh trên mạng di động
       const maxDim = 1024;
       let w = img.width, h = img.height;
       if (w > maxDim || h > maxDim) {
@@ -855,7 +788,7 @@ async function saveAllAiDrafts(sourceTag) {
   if (!state.aiDrafts.length) return;
   const txs = state.aiDrafts.map(d => ({
     ...d,
-    created_by: state.member || 'Gia đình',
+    created_by: '',
     source: sourceTag
   }));
   showToast('Đang lưu giao dịch...');
@@ -870,7 +803,7 @@ async function saveAllAiDrafts(sourceTag) {
   }
 }
 
-/* ==================== CÁC MODAL QUẢN LÝ (VÍ, HẠN MỨC, HẠNG MỤC, THÀNH VIÊN) ==================== */
+/* ==================== CÁC MODAL QUẢN LÝ (VÍ, HẠN MỨC, HẠNG MỤC) ==================== */
 function openGenericModal(html) {
   document.getElementById('genericModalBody').innerHTML = html;
   const m = document.getElementById('genericModal');
@@ -1012,30 +945,6 @@ async function saveCategory() {
     applyServerData(res.data);
     closeGenericModal();
     showToast('Đã thêm hạng mục!');
-  } catch (e) { showToast('Lỗi: ' + e.message); }
-}
-
-function openEditMembersModal() {
-  openGenericModal(`
-    <h3 class="font-bold text-base mb-2">Thành viên gia đình</h3>
-    <p class="text-xs text-slate-500 mb-3">Nhập tên các thành viên, cách nhau bằng dấu phẩy</p>
-    <input id="mMembers" value="${state.members.join(', ')}" class="w-full p-2.5 border rounded-xl text-sm mb-4" />
-    <div class="flex gap-2">
-      <button onclick="closeGenericModal()" class="flex-1 py-3 rounded-xl bg-slate-100 font-semibold text-sm">Hủy</button>
-      <button onclick="saveMembers()" class="flex-1 py-3 rounded-xl bg-blue-600 text-white font-bold text-sm">Lưu</button>
-    </div>
-  `);
-}
-
-async function saveMembers() {
-  const arr = document.getElementById('mMembers').value.split(',').map(s => s.trim()).filter(Boolean);
-  if (!arr.length) return showToast('Cần ít nhất 1 thành viên');
-  try {
-    const res = await callApi('updateMembers', { members: arr, returnMonth: state.month });
-    applyServerData(res.data);
-    closeGenericModal();
-    renderCurrentTab();
-    showToast('Đã cập nhật thành viên!');
   } catch (e) { showToast('Lỗi: ' + e.message); }
 }
 

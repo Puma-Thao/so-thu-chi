@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Sổ Thu Chi" />
+  <meta name="theme-color" content="#0088FF" />
+  <title>Sổ Thu Chi Gia Đình</title>
+  <link rel="manifest" href="./manifest.json" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <style>
+    :root { --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #F3F6FA;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+    .safe-pt { padding-top: calc(var(--safe-top) + 12px); }
+    .safe-pb { padding-bottom: calc(var(--safe-bottom) + 8px); }
+    .main-scroll { padding-bottom: calc(var(--safe-bottom) + 92px); }
+    .pin-dot { width: 14px; height: 14px; border-radius: 9999px; border: 2px solid #94A3B8; transition: all 0.15s; }
+    .pin-dot.filled { background-color: #0088FF; border-color: #0088FF; transform: scale(1.1); }
+    .tab-active { color: #0088FF; font-weight: 600; }
+    .hide-scrollbar::-webkit-scrollbar { display: none; }
+  </style>
+</head>
+<body class="text-slate-800 select-none">
+
+  <!-- ==================== MÀN HÌNH KHÓA PIN (BẬT MỖI LẦN MỞ APP) ==================== -->
+  <div id="pinScreen" class="fixed inset-0 z-50 bg-white flex flex-col items-center justify-between px-6 py-10 safe-pt safe-pb">
+    <div class="text-center mt-4">
+      <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center text-3xl shadow-lg shadow-blue-200 mb-3">💰</div>
+      <h1 class="text-xl font-bold text-blue-600">Sổ Thu Chi Gia Đình</h1>
+      <p id="pinMemberLabel" class="text-xs text-slate-500 mt-1">Nhập mã PIN 6 số để mở khóa</p>
+    </div>
+
+    <div class="flex flex-col items-center w-full max-w-xs">
+      <div id="pinDots" class="flex gap-3.5 mb-3">
+        <div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div>
+        <div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div>
+      </div>
+      <p id="pinError" class="text-xs text-red-500 h-5 text-center font-medium"></p>
+
+      <!-- Bàn phím số -->
+      <div class="grid grid-cols-3 gap-4 w-full mt-4">
+        <button onclick="pressPin('1')" class="h-16 rounded-full bg-slate-100 active:bg-blue-100 text-2xl font-semibold text-slate-700">1</button>
+        <button onclick="pressPin('2')" class="h-16 rounded-full bg-slate-100 active:bg-blue-100 text-2xl font-semibold text-slate-700">2</button>
+        <button onclick="pressPin('3')" class="h-16 rounded-full bg-slate-100 active:bg-blue-100 text-2xl font-semibold text-slate-700">3</button>
+        <button onclick="pressPin('4')" class="h-16 rounded-full bg-slate-100 active:bg-blue-100 text-2xl font-semibold text-slate-700">4</button>
+        <button onclick="pressPin('5')" class="h-16 rounded-full bg-slate-100 active:bg-blue-100 text-2xl font-semibold text-slate-700">5</button>
+        <button onclick="pressPin('6')" class="h-16 rounded-full bg-slate-100 active:bg-blue-100 text-2xl font-semibold text-slate-700">6</button>
+        <button onclick="pressPin('7')" class="h-16 rounded-full bg-slate-100 active:bg-blue-100 text-2xl font-semibold text-slate-700">7</button>
+        <button onclick="pressPin('8')" class="h-16 rounded-full bg-slate-100 active:bg-blue-100 text-2xl font-semibold text-slate-700">8</button>
+        <button onclick="pressPin('9')" class="h-16 rounded-full bg-slate-100 active:bg-blue-100 text-2xl font-semibold text-slate-700">9</button>
+        <button onclick="clearPin()" class="h-16 rounded-full text-sm font-medium text-slate-500 active:bg-slate-100">Xóa hết</button>
+        <button onclick="pressPin('0')" class="h-16 rounded-full bg-slate-100 active:bg-blue-100 text-2xl font-semibold text-slate-700">0</button>
+        <button onclick="backspacePin()" class="h-16 rounded-full text-xl font-medium text-slate-600 active:bg-slate-100">⌫</button>
+      </div>
+    </div>
+
+    <div class="text-xs text-slate-400">Dữ liệu đồng bộ an toàn trên Google Sheets</div>
+  </div>
+
+  <!-- ==================== CHỌN THÀNH VIÊN (LẦN ĐẦU TRÊN MÁY) ==================== -->
+  <div id="memberModal" class="fixed inset-0 z-50 bg-black/50 hidden items-center justify-center p-5">
+    <div class="bg-white rounded-2xl w-full max-w-xs p-5 text-center shadow-xl">
+      <h2 class="text-lg font-bold text-slate-800 mb-1">Bạn là thành viên nào?</h2>
+      <p class="text-xs text-slate-500 mb-4">App sẽ nhớ tên bạn trên máy này để gắn nhãn người ghi chép</p>
+      <div id="memberChoiceList" class="flex flex-col gap-2.5"></div>
+    </div>
+  </div>
+
+  <!-- ==================== GIAO DIỆN CHÍNH 5 TAB ==================== -->
+  <div id="appShell" class="hidden min-h-screen flex flex-col max-w-lg mx-auto bg-[#F3F6FA] relative shadow-sm">
+
+    <!-- Header cố định -->
+    <header class="sticky top-0 z-20 bg-[#0088FF] text-white px-4 pb-3 safe-pt shadow-sm">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <h2 id="headerTitle" class="text-lg font-bold tracking-tight">Tổng quan</h2>
+          <span id="activeMemberBadge" class="text-[11px] bg-white/20 px-2 py-0.5 rounded-full font-medium"></span>
+        </div>
+        <div class="flex items-center gap-2">
+          <div id="monthPickerWrap" class="flex items-center bg-white/15 rounded-full px-2 py-1 text-xs font-semibold">
+            <button onclick="changeMonth(-1)" class="px-1.5 active:opacity-60">◀</button>
+            <span id="monthDisplay" class="px-1 min-w-[68px] text-center">12/2026</span>
+            <button onclick="changeMonth(1)" class="px-1.5 active:opacity-60">▶</button>
+          </div>
+          <button onclick="syncAllData(true)" title="Đồng bộ" class="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center text-sm active:bg-white/30">↻</button>
+          <button onclick="lockApp()" title="Khóa" class="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center text-sm active:bg-white/30">🔒</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Nội dung chính -->
+    <main id="mainContent" class="flex-1 px-3.5 pt-3.5 main-scroll space-y-3.5"></main>
+
+    <!-- Thanh điều hướng đáy 5 Tab chuẩn MISA -->
+    <nav class="fixed bottom-0 left-0 right-0 max-w-lg mx-auto bg-white border-t border-slate-200 z-30 safe-pb">
+      <div class="grid grid-cols-5 items-center pt-1.5 px-1">
+        <button onclick="switchTab('dashboard')" id="nav-dashboard" class="flex flex-col items-center py-1 text-slate-400">
+          <span class="text-xl leading-none">🏠</span>
+          <span class="text-[11px] mt-1">Tổng quan</span>
+        </button>
+        <button onclick="switchTab('accounts')" id="nav-accounts" class="flex flex-col items-center py-1 text-slate-400">
+          <span class="text-xl leading-none">💳</span>
+          <span class="text-[11px] mt-1">Tài khoản</span>
+        </button>
+        <div class="flex justify-center -mt-6">
+          <button onclick="openAddModal()" class="w-14 h-14 rounded-full bg-gradient-to-br from-sky-400 to-blue-600 text-white text-3xl font-light shadow-lg shadow-blue-300 flex items-center justify-center active:scale-95 transition">＋</button>
+        </div>
+        <button onclick="switchTab('reports')" id="nav-reports" class="flex flex-col items-center py-1 text-slate-400">
+          <span class="text-xl leading-none">📊</span>
+          <span class="text-[11px] mt-1">Báo cáo</span>
+        </button>
+        <button onclick="switchTab('more')" id="nav-more" class="flex flex-col items-center py-1 text-slate-400">
+          <span class="text-xl leading-none">⚙️</span>
+          <span class="text-[11px] mt-1">Khác</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- ==================== MODAL GHI CHÉP SIÊU TỐC (3 CHẾ ĐỘ) ==================== -->
+  <div id="txModal" class="fixed inset-0 z-40 bg-black/50 hidden flex-col justify-end">
+    <div class="bg-white rounded-t-3xl max-w-lg w-full mx-auto max-h-[92vh] flex flex-col overflow-hidden">
+      <!-- Header modal -->
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-100">
+        <button onclick="closeTxModal()" class="text-slate-500 text-sm font-medium px-2 py-1">Đóng</button>
+        <h3 id="txModalTitle" class="font-bold text-slate-800">Ghi chép mới</h3>
+        <button id="txDeleteBtn" onclick="deleteCurrentTx()" class="text-red-500 text-sm font-medium px-2 py-1 hidden">Xóa</button>
+        <span id="txSpacer" class="w-10"></span>
+      </div>
+
+      <!-- 3 Tab con: Nhập tay / Chat AI / Quét Bill -->
+      <div id="txModeTabs" class="grid grid-cols-3 bg-slate-100 p-1 mx-4 mt-3 rounded-xl text-xs font-semibold">
+        <button onclick="switchTxMode('manual')" id="mode-manual" class="py-2 rounded-lg bg-white text-blue-600 shadow-sm">✏️ Nhập tay</button>
+        <button onclick="switchTxMode('ai_text')" id="mode-ai_text" class="py-2 rounded-lg text-slate-500">🎙️ Chat / Nói AI</button>
+        <button onclick="switchTxMode('ai_bill')" id="mode-ai_bill" class="py-2 rounded-lg text-slate-500">📷 Quét Bill AI</button>
+      </div>
+
+      <!-- Nội dung cuộn -->
+      <div class="p-4 overflow-y-auto space-y-3.5 flex-1">
+
+        <!-- CHẾ ĐỘ 1: NHẬP TAY -->
+        <div id="panel-manual" class="space-y-3.5">
+          <div class="grid grid-cols-4 gap-1.5 text-xs font-semibold">
+            <button onclick="setTxType('EXPENSE')" id="type-EXPENSE" class="py-2 rounded-xl border border-red-200 bg-red-50 text-red-600">Chi tiền</button>
+            <button onclick="setTxType('INCOME')" id="type-INCOME" class="py-2 rounded-xl border border-slate-200 text-slate-600">Thu tiền</button>
+            <button onclick="setTxType('TRANSFER')" id="type-TRANSFER" class="py-2 rounded-xl border border-slate-200 text-slate-600">Chuyển ví</button>
+            <button onclick="setTxType('ADJUST')" id="type-ADJUST" class="py-2 rounded-xl border border-slate-200 text-slate-600">Điều chỉnh</button>
+          </div>
+
+          <!-- Ô nhập số tiền + máy tính nhanh -->
+          <div class="bg-slate-50 rounded-2xl p-3 border border-slate-200">
+            <label id="amountLabel" class="text-[11px] text-slate-500 font-medium">Số tiền (VNĐ)</label>
+            <input id="txAmount" type="text" inputmode="decimal" placeholder="0 (vd: 50000 hoặc 35000+15000)" class="w-full text-2xl font-bold bg-transparent outline-none text-right text-blue-600 mt-0.5" />
+            <div class="flex gap-1.5 mt-2 justify-end">
+              <button type="button" onclick="appendCalc('+')" class="px-2.5 py-1 bg-white border rounded-lg text-xs font-bold">+</button>
+              <button type="button" onclick="appendCalc('-')" class="px-2.5 py-1 bg-white border rounded-lg text-xs font-bold">-</button>
+              <button type="button" onclick="appendCalc('*')" class="px-2.5 py-1 bg-white border rounded-lg text-xs font-bold">×</button>
+              <button type="button" onclick="appendCalc('000')" class="px-2.5 py-1 bg-white border rounded-lg text-xs font-bold text-blue-600">000</button>
+              <button type="button" onclick="evalCalc()" class="px-3 py-1 bg-blue-600 text-white rounded-lg text-xs font-bold">=</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label id="accFromLabel" class="text-xs text-slate-500 font-medium">Tài khoản / Ví</label>
+              <select id="txAccount" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium"></select>
+            </div>
+            <div id="accToWrap" class="hidden">
+              <label class="text-xs text-slate-500 font-medium">Đến tài khoản / Ví</label>
+              <select id="txToAccount" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium"></select>
+            </div>
+            <div id="categoryWrap">
+              <label class="text-xs text-slate-500 font-medium">Hạng mục</label>
+              <select id="txCategory" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium"></select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="text-xs text-slate-500 font-medium">Ngày</label>
+              <input id="txDate" type="date" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200 bg-white text-sm" />
+            </div>
+            <div>
+              <label class="text-xs text-slate-500 font-medium">Giờ</label>
+              <input id="txTime" type="time" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200 bg-white text-sm" />
+            </div>
+          </div>
+
+          <div>
+            <label class="text-xs text-slate-500 font-medium">Diễn giải / Ghi chú</label>
+            <input id="txNote" type="text" placeholder="VD: Ăn sáng phở bò, mua sữa cho bé..." class="w-full mt-1 p-2.5 rounded-xl border border-slate-200 bg-white text-sm" />
+          </div>
+
+          <button onclick="submitManualTx()" id="btnSaveManual" class="w-full py-3.5 rounded-2xl bg-[#0088FF] text-white font-bold text-base shadow-md active:scale-[0.99] transition">Lưu giao dịch</button>
+        </div>
+
+        <!-- CHẾ ĐỘ 2: CHAT / GIỌNG NÓI AI -->
+        <div id="panel-ai_text" class="hidden space-y-3">
+          <div class="bg-blue-50 text-blue-700 text-xs p-3 rounded-xl leading-relaxed">
+            💡 Bấm biểu tượng <b>Micro trên bàn phím iPhone</b> để đọc tự nhiên nhiều món cùng lúc. Ví dụ: <i>"Sáng ăn phở 50k tiền mặt, đổ xăng 80k ngân hàng, mua bỉm sữa 450k thẻ tín dụng"</i>.
+          </div>
+          <textarea id="aiTextInput" rows="4" placeholder="Nhập hoặc đọc các khoản thu chi..." class="w-full p-3 rounded-2xl border border-slate-200 text-sm focus:border-blue-500 outline-none"></textarea>
+          <button onclick="runAiTextParse()" id="btnAiText" class="w-full py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold text-sm shadow">✨ Phân tích bằng Gemini AI</button>
+          <div id="aiTextPreview" class="space-y-2.5"></div>
+        </div>
+
+        <!-- CHẾ ĐỘ 3: QUÉT BILL / HÓA ĐƠN AI -->
+        <div id="panel-ai_bill" class="hidden space-y-3">
+          <div class="bg-blue-50 text-blue-700 text-xs p-3 rounded-xl leading-relaxed">
+            📷 Chọn ảnh chụp màn hình bill chuyển khoản ngân hàng / MoMo hoặc chụp thẳng hóa đơn siêu thị. Ảnh được nén tự động trước khi gửi AI.
+          </div>
+          <label class="block w-full py-6 border-2 border-dashed border-blue-300 rounded-2xl text-center cursor-pointer bg-slate-50 active:bg-blue-50">
+            <input id="aiBillFile" type="file" accept="image/*" class="hidden" onchange="handleBillFileSelect(event)" />
+            <div class="text-3xl mb-1">🧾</div>
+            <div class="text-sm font-semibold text-blue-600">Chạm để Chụp ảnh / Chọn từ Thư viện</div>
+          </label>
+          <img id="aiBillPreviewImg" class="hidden w-full max-h-52 object-contain rounded-xl border border-slate-200 bg-slate-50" />
+          <button onclick="runAiBillParse()" id="btnAiBill" class="hidden w-full py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold text-sm shadow">✨ Đọc hóa đơn bằng Gemini AI</button>
+          <div id="aiBillPreview" class="space-y-2.5"></div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL PHỤ (THÊM VÍ / HẠN MỨC / HẠNG MỤC) ==================== -->
+  <div id="genericModal" class="fixed inset-0 z-40 bg-black/50 hidden items-end sm:items-center justify-center">
+    <div id="genericModalBody" class="bg-white rounded-t-3xl sm:rounded-3xl max-w-lg w-full p-5 max-h-[85vh] overflow-y-auto"></div>
+  </div>
+
+  <!-- Toast thông báo -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-slate-900/90 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg hidden transition"></div>
+
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

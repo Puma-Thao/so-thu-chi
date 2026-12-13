@@ -30,12 +30,12 @@
 </head>
 <body class="text-slate-800 select-none">
 
-  <!-- ==================== MÀN HÌNH KHÓA PIN (BẬT MỖI LẦN MỞ APP) ==================== -->
+  <!-- ==================== MÀN HÌNH KHÓA PIN ==================== -->
   <div id="pinScreen" class="fixed inset-0 z-50 bg-white flex flex-col items-center justify-between px-6 py-10 safe-pt safe-pb">
     <div class="text-center mt-4">
       <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center text-3xl shadow-lg shadow-blue-200 mb-3">💰</div>
       <h1 class="text-xl font-bold text-blue-600">Sổ Thu Chi Gia Đình</h1>
-      <p id="pinMemberLabel" class="text-xs text-slate-500 mt-1">Nhập mã PIN 6 số để mở khóa</p>
+      <p class="text-xs text-slate-500 mt-1">Nhập mã PIN 6 số để mở khóa</p>
     </div>
 
     <div class="flex flex-col items-center w-full max-w-xs">
@@ -45,7 +45,6 @@
       </div>
       <p id="pinError" class="text-xs text-red-500 h-5 text-center font-medium"></p>
 
-      <!-- Bàn phím số -->
       <div class="grid grid-cols-3 gap-4 w-full mt-4">
         <button onclick="pressPin('1')" class="h-16 rounded-full bg-slate-100 active:bg-blue-100 text-2xl font-semibold text-slate-700">1</button>
         <button onclick="pressPin('2')" class="h-16 rounded-full bg-slate-100 active:bg-blue-100 text-2xl font-semibold text-slate-700">2</button>
@@ -65,25 +64,13 @@
     <div class="text-xs text-slate-400">Dữ liệu đồng bộ an toàn trên Google Sheets</div>
   </div>
 
-  <!-- ==================== CHỌN THÀNH VIÊN (LẦN ĐẦU TRÊN MÁY) ==================== -->
-  <div id="memberModal" class="fixed inset-0 z-50 bg-black/50 hidden items-center justify-center p-5">
-    <div class="bg-white rounded-2xl w-full max-w-xs p-5 text-center shadow-xl">
-      <h2 class="text-lg font-bold text-slate-800 mb-1">Bạn là thành viên nào?</h2>
-      <p class="text-xs text-slate-500 mb-4">App sẽ nhớ tên bạn trên máy này để gắn nhãn người ghi chép</p>
-      <div id="memberChoiceList" class="flex flex-col gap-2.5"></div>
-    </div>
-  </div>
-
   <!-- ==================== GIAO DIỆN CHÍNH 5 TAB ==================== -->
   <div id="appShell" class="hidden min-h-screen flex flex-col max-w-lg mx-auto bg-[#F3F6FA] relative shadow-sm">
 
     <!-- Header cố định -->
     <header class="sticky top-0 z-20 bg-[#0088FF] text-white px-4 pb-3 safe-pt shadow-sm">
       <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <h2 id="headerTitle" class="text-lg font-bold tracking-tight">Tổng quan</h2>
-          <span id="activeMemberBadge" class="text-[11px] bg-white/20 px-2 py-0.5 rounded-full font-medium"></span>
-        </div>
+        <h2 id="headerTitle" class="text-lg font-bold tracking-tight">Tổng quan</h2>
         <div class="flex items-center gap-2">
           <div id="monthPickerWrap" class="flex items-center bg-white/15 rounded-full px-2 py-1 text-xs font-semibold">
             <button onclick="changeMonth(-1)" class="px-1.5 active:opacity-60">◀</button>
@@ -128,7 +115,6 @@
   <!-- ==================== MODAL GHI CHÉP SIÊU TỐC (3 CHẾ ĐỘ) ==================== -->
   <div id="txModal" class="fixed inset-0 z-40 bg-black/50 hidden flex-col justify-end">
     <div class="bg-white rounded-t-3xl max-w-lg w-full mx-auto max-h-[92vh] flex flex-col overflow-hidden">
-      <!-- Header modal -->
       <div class="flex items-center justify-between px-4 py-3 border-b border-slate-100">
         <button onclick="closeTxModal()" class="text-slate-500 text-sm font-medium px-2 py-1">Đóng</button>
         <h3 id="txModalTitle" class="font-bold text-slate-800">Ghi chép mới</h3>
@@ -136,14 +122,12 @@
         <span id="txSpacer" class="w-10"></span>
       </div>
 
-      <!-- 3 Tab con: Nhập tay / Chat AI / Quét Bill -->
       <div id="txModeTabs" class="grid grid-cols-3 bg-slate-100 p-1 mx-4 mt-3 rounded-xl text-xs font-semibold">
         <button onclick="switchTxMode('manual')" id="mode-manual" class="py-2 rounded-lg bg-white text-blue-600 shadow-sm">✏️ Nhập tay</button>
         <button onclick="switchTxMode('ai_text')" id="mode-ai_text" class="py-2 rounded-lg text-slate-500">🎙️ Chat / Nói AI</button>
         <button onclick="switchTxMode('ai_bill')" id="mode-ai_bill" class="py-2 rounded-lg text-slate-500">📷 Quét Bill AI</button>
       </div>
 
-      <!-- Nội dung cuộn -->
       <div class="p-4 overflow-y-auto space-y-3.5 flex-1">
 
         <!-- CHẾ ĐỘ 1: NHẬP TAY -->
@@ -155,7 +139,6 @@
             <button onclick="setTxType('ADJUST')" id="type-ADJUST" class="py-2 rounded-xl border border-slate-200 text-slate-600">Điều chỉnh</button>
           </div>
 
-          <!-- Ô nhập số tiền + máy tính nhanh -->
           <div class="bg-slate-50 rounded-2xl p-3 border border-slate-200">
             <label id="amountLabel" class="text-[11px] text-slate-500 font-medium">Số tiền (VNĐ)</label>
             <input id="txAmount" type="text" inputmode="decimal" placeholder="0 (vd: 50000 hoặc 35000+15000)" class="w-full text-2xl font-bold bg-transparent outline-none text-right text-blue-600 mt-0.5" />
@@ -236,10 +219,9 @@
     <div id="genericModalBody" class="bg-white rounded-t-3xl sm:rounded-3xl max-w-lg w-full p-5 max-h-[85vh] overflow-y-auto"></div>
   </div>
 
-  <!-- Toast thông báo -->
   <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-slate-900/90 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg hidden transition"></div>
 
-  <script src="./config.js?v=2"></script>
-  <script src="./app.js?v=2"></script>
+  <script src="./config.js?v=3"></script>
+  <script src="./app.js?v=3"></script>
 </body>
 </html>

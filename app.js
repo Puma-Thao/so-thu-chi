@@ -14,6 +14,7 @@ const state = {
   monthlyChart: [],
   editingTxId: null,
   txType: 'EXPENSE',
+  selectedCategoryId: '',
   aiDrafts: [],
   billImageBase64: null,
   billMimeType: 'image/jpeg',
@@ -32,6 +33,15 @@ function getTodayDate() {
 function getNowTime() {
   const d = new Date();
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+function removeVietnameseTones(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
 }
 function formatDotsInt(numStr) {
   return String(numStr).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
@@ -110,7 +120,6 @@ function updatePinDots() {
   const dots = document.querySelectorAll('#pinDots .pin-dot');
   dots.forEach((d, idx) => d.classList.toggle('filled', idx < pinBuffer.length));
 }
-
 function pressPin(digit) {
   if (pinBuffer.length >= 6) return;
   pinBuffer += digit;
@@ -118,16 +127,8 @@ function pressPin(digit) {
   updatePinDots();
   if (pinBuffer.length === 6) verifyPinAndEnter();
 }
-
-function backspacePin() {
-  pinBuffer = pinBuffer.slice(0, -1);
-  updatePinDots();
-}
-
-function clearPin() {
-  pinBuffer = '';
-  updatePinDots();
-}
+function backspacePin() { pinBuffer = pinBuffer.slice(0, -1); updatePinDots(); }
+function clearPin() { pinBuffer = ''; updatePinDots(); }
 
 async function verifyPinAndEnter() {
   const errEl = document.getElementById('pinError');
@@ -525,6 +526,159 @@ function renderMore(el) {
   `;
 }
 
+/* ==================== BỘ CHỌN HẠNG MỤC KIỂU MISA (HAY DÙNG + TÌM KIẾM + LƯỚI ICON) ==================== */
+function getFrequentCategories(type, limit = 6) {
+  const activeCats = state.categories.filter(c => c.is_active && c.type === type);
+  const counts = {};
+  state.transactions.forEach(tx => {
+    if (tx.type === type && tx.category_id) {
+      counts[tx.category_id] = (counts[tx.category_id] || 0) + 1;
+    }
+  });
+  const sorted = [...activeCats].sort((a, b) => {
+    const diff = (counts[b.id] || 0) - (counts[a.id] || 0);
+    if (diff !== 0) return diff;
+    // Ưu tiên hạng mục con phổ biến trước nếu chưa có lịch sử
+    const aChild = a.parent_id ? 1 : 0;
+    const bChild = b.parent_id ? 1 : 0;
+    if (bChild !== aChild) return bChild - aChild;
+    return a.sort_order - b.sort_order;
+  });
+  return sorted.slice(0, limit);
+}
+
+function renderSelectedCategoryBtn() {
+  const cat = getCategoryById(state.selectedCategoryId);
+  document.getElementById('txCatIcon').textContent = cat ? cat.icon : '➕';
+  document.getElementById('txCatName').textContent = cat ? cat.name : 'Chọn hạng mục';
+}
+
+function renderQuickRecentCats() {
+  if (state.txType !== 'EXPENSE' && state.txType !== 'INCOME') return;
+  const list = getFrequentCategories(state.txType, 6);
+  const el = document.getElementById('quickRecentCats');
+  el.innerHTML = list.map(c => {
+    const isSel = c.id === state.selectedCategoryId;
+    return `
+      <button type="button" onclick="selectCategoryFromPicker('${c.id}', false)" class="flex flex-col items-center w-16 shrink-0 active:scale-95 transition">
+        <div class="relative w-11 h-11 rounded-2xl flex items-center justify-center text-xl ${isSel ? 'bg-blue-50 border-2 border-blue-500 shadow-sm' : 'bg-white border border-slate-200'}">
+          ${c.icon}
+          ${isSel ? '<span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-blue-600 text-white text-[10px] flex items-center justify-center font-bold">✓</span>' : ''}
+        </div>
+        <span class="text-[11px] mt-1 text-center leading-tight line-clamp-1 w-full ${isSel ? 'text-blue-600 font-bold' : 'text-slate-600'}">${c.name}</span>
+      </button>`;
+  }).join('');
+}
+
+function openCategoryPicker() {
+  document.getElementById('catSearchInput').value = '';
+  document.getElementById('catSearchClear').classList.add('hidden');
+  renderCategoryPickerList('');
+  const m = document.getElementById('catPickerModal');
+  m.classList.remove('hidden');
+  m.classList.add('flex');
+}
+
+function closeCategoryPicker() {
+  const m = document.getElementById('catPickerModal');
+  m.classList.add('hidden');
+  m.classList.remove('flex');
+}
+
+function clearCatSearch() {
+  const inp = document.getElementById('catSearchInput');
+  inp.value = '';
+  renderCategoryPickerList('');
+  inp.focus();
+}
+
+function selectCategoryFromPicker(catId, closeAfter = true) {
+  state.selectedCategoryId = catId;
+  renderSelectedCategoryBtn();
+  renderQuickRecentCats();
+  if (closeAfter) closeCategoryPicker();
+}
+
+function renderCategoryPickerList(query = '') {
+  const qNorm = removeVietnameseTones(query);
+  document.getElementById('catSearchClear').classList.toggle('hidden', !qNorm);
+
+  const type = (state.txType === 'INCOME') ? 'INCOME' : 'EXPENSE';
+  const activeCats = state.categories.filter(c => c.is_active && c.type === type);
+  const parents = activeCats.filter(c => !c.parent_id).sort((a, b) => a.sort_order - b.sort_order);
+
+  const renderIconTile = (c) => {
+    const isSel = c.id === state.selectedCategoryId;
+    return `
+      <button type="button" onclick="selectCategoryFromPicker('${c.id}', true)" class="flex flex-col items-center p-1.5 rounded-2xl active:bg-blue-50 transition">
+        <div class="relative w-12 h-12 rounded-2xl flex items-center justify-center text-2xl ${isSel ? 'bg-blue-50 border-2 border-blue-500 shadow-sm' : 'bg-slate-100'}">
+          ${c.icon}
+          ${isSel ? '<span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-blue-600 text-white text-[10px] flex items-center justify-center font-bold">✓</span>' : ''}
+        </div>
+        <span class="text-[11px] mt-1.5 text-center leading-tight line-clamp-2 ${isSel ? 'text-blue-600 font-bold' : 'text-slate-700'}">${c.name}</span>
+      </button>`;
+  };
+
+  let html = '';
+
+  // 1. Dãy "Hay dùng" (chỉ hiện khi không gõ tìm kiếm)
+  if (!qNorm) {
+    const frequent = getFrequentCategories(type, 6);
+    if (frequent.length > 0) {
+      html += `
+        <div class="bg-white rounded-2xl p-3.5 shadow-sm">
+          <div class="text-xs font-bold text-slate-400 uppercase mb-2.5">Hay dùng</div>
+          <div class="flex gap-2 overflow-x-auto hide-scrollbar">
+            ${frequent.map(c => `<div class="w-16 shrink-0">${renderIconTile(c)}</div>`).join('')}
+          </div>
+        </div>`;
+    }
+  }
+
+  // 2. Các nhóm Hạng mục (Lưới 4 cột Icon + Tên)
+  let matchCount = 0;
+  parents.forEach(p => {
+    const children = activeCats.filter(c => c.parent_id === p.id).sort((a, b) => a.sort_order - b.sort_order);
+    const parentMatch = !qNorm || removeVietnameseTones(p.name).includes(qNorm);
+    const matchedChildren = qNorm
+      ? children.filter(ch => removeVietnameseTones(ch.name).includes(qNorm))
+      : children;
+
+    if (!parentMatch && matchedChildren.length === 0) return;
+
+    // Nếu nhóm có con: hiển thị cả mục cha (nếu khớp) và các mục con khớp
+    const tiles = [];
+    if (!qNorm) {
+      if (children.length === 0) tiles.push(p);
+      else tiles.push(...children, p);
+    } else {
+      if (matchedChildren.length > 0) tiles.push(...matchedChildren);
+      if (parentMatch && !tiles.some(t => t.id === p.id)) tiles.push(p);
+    }
+
+    matchCount += tiles.length;
+    html += `
+      <div class="bg-white rounded-2xl p-3.5 shadow-sm">
+        <div class="flex items-center gap-2 mb-2.5 pb-2 border-b border-slate-100">
+          <span class="text-xl">${p.icon}</span>
+          <span class="font-bold text-sm text-slate-800">${p.name}</span>
+        </div>
+        <div class="grid grid-cols-4 gap-1.5">
+          ${tiles.map(renderIconTile).join('')}
+        </div>
+      </div>`;
+  });
+
+  if (matchCount === 0) {
+    html = `
+      <div class="text-center py-12 text-slate-400 text-sm">
+        Không tìm thấy hạng mục nào khớp với "<b>${query}</b>"
+      </div>`;
+  }
+
+  document.getElementById('catPickerBody').innerHTML = html;
+}
+
 /* ==================== MODAL GHI CHÉP (NHẬP TAY / AI CHAT / AI BILL) ==================== */
 function openAddModal() {
   state.editingTxId = null;
@@ -544,6 +698,7 @@ function openAddModal() {
   document.getElementById('btnAiBill').classList.add('hidden');
 
   populateAccountSelects();
+  state.selectedCategoryId = '';
   setTxType('EXPENSE');
   switchTxMode('manual');
 
@@ -562,11 +717,11 @@ function openEditTxModal(txId) {
   document.getElementById('txSpacer').classList.add('hidden');
   document.getElementById('txModeTabs').classList.add('hidden');
 
+  state.selectedCategoryId = tx.category_id || '';
   setTxType(tx.type);
   document.getElementById('txAmount').value = formatAmountExpr(tx.amount);
   document.getElementById('txAccount').value = tx.account_id;
   if (tx.to_account_id) document.getElementById('txToAccount').value = tx.to_account_id;
-  if (tx.category_id) document.getElementById('txCategory').value = tx.category_id;
   document.getElementById('txDate').value = tx.date;
   document.getElementById('txTime').value = tx.time || '00:00';
   document.getElementById('txNote').value = tx.note || '';
@@ -595,19 +750,6 @@ function populateAccountSelects() {
   if (active.length > 1) document.getElementById('txToAccount').selectedIndex = 1;
 }
 
-function populateCategorySelect(type) {
-  const cats = state.categories.filter(c => c.is_active && c.type === type);
-  const parents = cats.filter(c => !c.parent_id).sort((a, b) => a.sort_order - b.sort_order);
-  let html = '';
-  parents.forEach(p => {
-    html += `<option value="${p.id}">${p.icon} ${p.name}</option>`;
-    cats.filter(c => c.parent_id === p.id).sort((a, b) => a.sort_order - b.sort_order).forEach(ch => {
-      html += `<option value="${ch.id}">&nbsp;&nbsp;↳ ${ch.icon} ${ch.name}</option>`;
-    });
-  });
-  document.getElementById('txCategory').innerHTML = html;
-}
-
 function setTxType(type) {
   state.txType = type;
   const styles = {
@@ -621,17 +763,26 @@ function setTxType(type) {
     btn.className = 'py-2 rounded-xl border ' + (t === type ? styles[t] : 'border-slate-200 text-slate-600');
   });
 
-  document.getElementById('accToWrap').classList.toggle('hidden', type !== 'TRANSFER');
+  const isTransfer = type === 'TRANSFER';
+  document.getElementById('accToWrap').classList.toggle('hidden', !isTransfer);
+  document.getElementById('accGridWrap').className = isTransfer ? 'grid grid-cols-2 gap-2.5' : 'grid grid-cols-1 gap-2.5';
   document.getElementById('categoryWrap').classList.toggle('hidden', type === 'TRANSFER' || type === 'ADJUST');
-  document.getElementById('accFromLabel').textContent = type === 'TRANSFER' ? 'Từ tài khoản' : 'Tài khoản / Ví';
+  document.getElementById('accFromLabel').textContent = isTransfer ? 'Từ tài khoản' : 'Tài khoản / Ví';
   document.getElementById('amountLabel').textContent = type === 'ADJUST'
     ? 'Chênh lệch cộng/trừ (vd: 50.000 hoặc -20.000)'
     : 'Số tiền (VNĐ)';
 
-  if (type === 'EXPENSE' || type === 'INCOME') populateCategorySelect(type);
+  if (type === 'EXPENSE' || type === 'INCOME') {
+    const cur = getCategoryById(state.selectedCategoryId);
+    if (!cur || cur.type !== type) {
+      const freq = getFrequentCategories(type, 1);
+      state.selectedCategoryId = freq.length ? freq[0].id : '';
+    }
+    renderSelectedCategoryBtn();
+    renderQuickRecentCats();
+  }
 }
 
-// Tự động thêm dấu "." ngăn cách hàng nghìn ngay khi đang gõ vào ô Số tiền
 document.getElementById('txAmount').addEventListener('input', function () {
   this.value = formatAmountExpr(this.value);
 });
@@ -666,7 +817,7 @@ async function submitManualTx() {
     amount,
     account_id,
     to_account_id,
-    category_id: (state.txType === 'EXPENSE' || state.txType === 'INCOME') ? document.getElementById('txCategory').value : '',
+    category_id: (state.txType === 'EXPENSE' || state.txType === 'INCOME') ? state.selectedCategoryId : '',
     note: document.getElementById('txNote').value.trim(),
     created_by: '',
     source: 'MANUAL'
@@ -681,11 +832,11 @@ async function submitManualTx() {
     applyServerData(res.data);
     closeTxModal();
     renderCurrentTab();
-    showToast(state.editingTxId ? 'Đã cập nhật giao dịch!' : 'Đã lưu giao dịch!');
+    showToast(state.editingTxId ? '✅ Đã cập nhật giao dịch!' : '✅ Đã ghi!');
   } catch (e) {
     showToast('Lỗi: ' + e.message);
   } finally {
-    btn.disabled = false; btn.textContent = 'Lưu giao dịch';
+    btn.disabled = false; btn.textContent = 'Lưu lại';
   }
 }
 
@@ -820,7 +971,7 @@ async function saveAllAiDrafts(sourceTag) {
     applyServerData(res.data);
     closeTxModal();
     renderCurrentTab();
-    showToast(`Đã lưu thành công ${txs.length} giao dịch!`);
+    showToast(`✅ Đã ghi ${txs.length} giao dịch!`);
   } catch (e) {
     showToast('Lỗi lưu: ' + e.message);
   }
@@ -932,8 +1083,8 @@ function openCategoryModal() {
     <div class="space-y-3 text-sm">
       <div><label class="text-xs text-slate-500">Loại</label>
         <select id="mCatType" class="w-full mt-1 p-2.5 border rounded-xl bg-white">
-          <option value="EXPENSE">Chi tiền</option>
-          <option value="INCOME">Thu tiền</option>
+          <option value="EXPENSE" ${state.txType==='EXPENSE'?'selected':''}>Chi tiền</option>
+          <option value="INCOME" ${state.txType==='INCOME'?'selected':''}>Thu tiền</option>
         </select>
       </div>
       <div><label class="text-xs text-slate-500">Thuộc nhóm cha (để trống nếu là nhóm chính)</label>
@@ -967,6 +1118,10 @@ async function saveCategory() {
     });
     applyServerData(res.data);
     closeGenericModal();
+    if (!document.getElementById('catPickerModal').classList.contains('hidden')) {
+      renderCategoryPickerList(document.getElementById('catSearchInput').value);
+    }
+    renderQuickRecentCats();
     showToast('Đã thêm hạng mục!');
   } catch (e) { showToast('Lỗi: ' + e.message); }
 }

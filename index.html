@@ -26,6 +26,7 @@
     .pin-dot.filled { background-color: #0088FF; border-color: #0088FF; transform: scale(1.1); }
     .tab-active { color: #0088FF; font-weight: 600; }
     .hide-scrollbar::-webkit-scrollbar { display: none; }
+    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   </style>
 </head>
 <body class="text-slate-800 select-none">
@@ -141,7 +142,7 @@
 
           <div class="bg-slate-50 rounded-2xl p-3 border border-slate-200">
             <label id="amountLabel" class="text-[11px] text-slate-500 font-medium">Số tiền (VNĐ)</label>
-            <input id="txAmount" type="text" inputmode="decimal" placeholder="0 (vd: 50000 hoặc 35000+15000)" class="w-full text-2xl font-bold bg-transparent outline-none text-right text-blue-600 mt-0.5" />
+            <input id="txAmount" type="text" inputmode="decimal" placeholder="0 (vd: 50.000 hoặc 35.000+15.000)" class="w-full text-2xl font-bold bg-transparent outline-none text-right text-blue-600 mt-0.5" />
             <div class="flex gap-1.5 mt-2 justify-end">
               <button type="button" onclick="appendCalc('+')" class="px-2.5 py-1 bg-white border rounded-lg text-xs font-bold">+</button>
               <button type="button" onclick="appendCalc('-')" class="px-2.5 py-1 bg-white border rounded-lg text-xs font-bold">-</button>
@@ -151,7 +152,23 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-2 gap-2.5">
+          <!-- KHỐI CHỌN HẠNG MỤC KIỂU MISA (ICON + HAY DÙNG + TẤT CẢ) -->
+          <div id="categoryWrap" class="bg-slate-50 rounded-2xl p-3 border border-slate-200 space-y-2.5">
+            <button type="button" onclick="openCategoryPicker()" id="txCategoryBtn" class="w-full flex items-center justify-between active:opacity-70">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div id="txCatIcon" class="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-xl shrink-0">🍜</div>
+                <span id="txCatName" class="font-semibold text-sm text-slate-800 truncate">Chọn hạng mục</span>
+              </div>
+              <span class="text-xs font-semibold text-blue-600 shrink-0 ml-2">Tất cả ›</span>
+            </button>
+            <div class="border-t border-slate-200/70 pt-2">
+              <div class="text-[11px] text-slate-400 font-medium mb-1.5">Hay dùng</div>
+              <div id="quickRecentCats" class="flex gap-2 overflow-x-auto hide-scrollbar pb-0.5"></div>
+            </div>
+          </div>
+
+          <!-- TÀI KHOẢN / VÍ -->
+          <div class="grid grid-cols-1 gap-2.5" id="accGridWrap">
             <div>
               <label id="accFromLabel" class="text-xs text-slate-500 font-medium">Tài khoản / Ví</label>
               <select id="txAccount" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium"></select>
@@ -160,18 +177,14 @@
               <label class="text-xs text-slate-500 font-medium">Đến tài khoản / Ví</label>
               <select id="txToAccount" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium"></select>
             </div>
-            <div id="categoryWrap">
-              <label class="text-xs text-slate-500 font-medium">Hạng mục</label>
-              <select id="txCategory" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium"></select>
-            </div>
           </div>
 
           <div class="grid grid-cols-2 gap-2.5">
-            <div>
+            <div class="min-w-0">
               <label class="text-xs text-slate-500 font-medium">Ngày</label>
               <input id="txDate" type="date" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200 bg-white text-sm" />
             </div>
-            <div>
+            <div class="min-w-0">
               <label class="text-xs text-slate-500 font-medium">Giờ</label>
               <input id="txTime" type="time" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200 bg-white text-sm" />
             </div>
@@ -182,7 +195,7 @@
             <input id="txNote" type="text" placeholder="VD: Ăn sáng phở bò, mua sữa cho bé..." class="w-full mt-1 p-2.5 rounded-xl border border-slate-200 bg-white text-sm" />
           </div>
 
-          <button onclick="submitManualTx()" id="btnSaveManual" class="w-full py-3.5 rounded-2xl bg-[#0088FF] text-white font-bold text-base shadow-md active:scale-[0.99] transition">Lưu giao dịch</button>
+          <button onclick="submitManualTx()" id="btnSaveManual" class="w-full py-3.5 rounded-2xl bg-[#0088FF] text-white font-bold text-base shadow-md active:scale-[0.99] transition">Lưu lại</button>
         </div>
 
         <!-- CHẾ ĐỘ 2: CHAT / GIỌNG NÓI AI -->
@@ -214,14 +227,35 @@
     </div>
   </div>
 
+  <!-- ==================== MÀN HÌNH CHỌN HẠNG MỤC (TÌM KIẾM + LƯỚI ICON KIỂU MISA) ==================== -->
+  <div id="catPickerModal" class="fixed inset-0 z-50 bg-[#F3F6FA] hidden flex-col max-w-lg mx-auto">
+    <!-- Header tìm kiếm -->
+    <div class="bg-[#0088FF] text-white px-4 pb-3 safe-pt shadow-sm">
+      <div class="flex items-center justify-between mb-2.5">
+        <button onclick="closeCategoryPicker()" class="text-white text-base font-semibold px-1 active:opacity-70">‹ Quay lại</button>
+        <h3 class="font-bold text-base">Chọn hạng mục</h3>
+        <button onclick="openCategoryModal()" class="text-xs bg-white/20 px-2.5 py-1 rounded-full font-semibold">+ Thêm</button>
+      </div>
+      <!-- Ô tìm kiếm có nút xóa nhanh -->
+      <div class="relative">
+        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">🔍</span>
+        <input id="catSearchInput" type="text" placeholder="Tìm kiếm theo tên hạng mục..." oninput="renderCategoryPickerList(this.value)" class="w-full pl-9 pr-8 py-2.5 rounded-xl bg-white text-slate-800 text-sm outline-none placeholder:text-slate-400" />
+        <button id="catSearchClear" onclick="clearCatSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-200 text-slate-600 text-xs flex items-center justify-center">✕</button>
+      </div>
+    </div>
+
+    <!-- Danh sách lưới icon cuộn -->
+    <div id="catPickerBody" class="flex-1 overflow-y-auto p-3.5 space-y-3.5 safe-pb"></div>
+  </div>
+
   <!-- ==================== MODAL PHỤ (THÊM VÍ / HẠN MỨC / HẠNG MỤC) ==================== -->
-  <div id="genericModal" class="fixed inset-0 z-40 bg-black/50 hidden items-end sm:items-center justify-center">
+  <div id="genericModal" class="fixed inset-0 z-[60] bg-black/50 hidden items-end sm:items-center justify-center">
     <div id="genericModalBody" class="bg-white rounded-t-3xl sm:rounded-3xl max-w-lg w-full p-5 max-h-[85vh] overflow-y-auto"></div>
   </div>
 
-  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-slate-900/90 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg hidden transition"></div>
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-[70] bg-slate-900/90 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg hidden transition"></div>
 
-  <script src="./config.js?v=4"></script>
-  <script src="./app.js?v=4"></script>
+  <script src="./config.js?v=5"></script>
+  <script src="./app.js?v=5"></script>
 </body>
 </html>

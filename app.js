@@ -20,7 +20,7 @@ const state = {
   charts: { pie: null, bar: null }
 };
 
-/* ==================== TIỆN ÍCH CƠ BẢN ==================== */
+/* ==================== TIỆN ÍCH CƠ BẢN & ĐỊNH DẠNG TIỀN ==================== */
 function getTodayMonth() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -33,9 +33,33 @@ function getNowTime() {
   const d = new Date();
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
+function formatDotsInt(numStr) {
+  return String(numStr).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+function formatAmountExpr(str) {
+  const raw = String(str ?? '').replace(/\./g, '').replace(/[^0-9+\-*/]/g, '');
+  return raw.replace(/\d+/g, m => formatDotsInt(m));
+}
+function parseMoney(str) {
+  const cleaned = String(str ?? '').replace(/\./g, '').replace(/[^0-9+\-*/]/g, '');
+  if (!cleaned) return 0;
+  try {
+    const val = Function('"use strict";return (' + cleaned + ')')();
+    return Number.isFinite(val) ? Math.round(val) : 0;
+  } catch {
+    return 0;
+  }
+}
+function onMoneyInput(el, allowMinus = false) {
+  const raw = String(el.value || '').replace(/\./g, '');
+  const sign = (allowMinus && raw.startsWith('-')) ? '-' : '';
+  const digits = raw.replace(/\D/g, '');
+  el.value = digits ? (sign + formatDotsInt(digits)) : sign;
+}
 function fmtMoney(n) {
   const val = Math.round(Number(n) || 0);
-  return val.toLocaleString('vi-VN') + ' ₫';
+  const sign = val < 0 ? '-' : '';
+  return sign + formatDotsInt(Math.abs(val)) + ' ₫';
 }
 function fmtDisplayMonth(ym) {
   const [y, m] = ym.split('-');
@@ -539,7 +563,7 @@ function openEditTxModal(txId) {
   document.getElementById('txModeTabs').classList.add('hidden');
 
   setTxType(tx.type);
-  document.getElementById('txAmount').value = tx.amount;
+  document.getElementById('txAmount').value = formatAmountExpr(tx.amount);
   document.getElementById('txAccount').value = tx.account_id;
   if (tx.to_account_id) document.getElementById('txToAccount').value = tx.to_account_id;
   if (tx.category_id) document.getElementById('txCategory').value = tx.category_id;
@@ -601,31 +625,30 @@ function setTxType(type) {
   document.getElementById('categoryWrap').classList.toggle('hidden', type === 'TRANSFER' || type === 'ADJUST');
   document.getElementById('accFromLabel').textContent = type === 'TRANSFER' ? 'Từ tài khoản' : 'Tài khoản / Ví';
   document.getElementById('amountLabel').textContent = type === 'ADJUST'
-    ? 'Chênh lệch cộng/trừ (vd: 50000 hoặc -20000)'
+    ? 'Chênh lệch cộng/trừ (vd: 50.000 hoặc -20.000)'
     : 'Số tiền (VNĐ)';
 
   if (type === 'EXPENSE' || type === 'INCOME') populateCategorySelect(type);
 }
 
+// Tự động thêm dấu "." ngăn cách hàng nghìn ngay khi đang gõ vào ô Số tiền
+document.getElementById('txAmount').addEventListener('input', function () {
+  this.value = formatAmountExpr(this.value);
+});
+
 function appendCalc(tok) {
   const inp = document.getElementById('txAmount');
-  inp.value = inp.value + tok;
+  inp.value = formatAmountExpr(inp.value + tok);
   inp.focus();
-}
-function safeEvalMath(str) {
-  const cleaned = String(str || '').replace(/[^0-9+\-*/.]/g, '');
-  if (!cleaned) return 0;
-  try { return Function('"use strict";return (' + cleaned + ')')(); } catch { return 0; }
 }
 function evalCalc() {
   const inp = document.getElementById('txAmount');
-  const val = Math.round(safeEvalMath(inp.value));
-  inp.value = isNaN(val) ? '' : val;
+  const val = parseMoney(inp.value);
+  inp.value = val ? formatAmountExpr(val) : '';
 }
 
 async function submitManualTx() {
-  evalCalc();
-  const amount = Number(document.getElementById('txAmount').value);
+  const amount = parseMoney(document.getElementById('txAmount').value);
   if (!amount || (state.txType !== 'ADJUST' && amount <= 0)) {
     return showToast('Vui lòng nhập số tiền hợp lệ');
   }
@@ -765,7 +788,7 @@ function renderAiDraftCards(containerId, sourceTag) {
           <button onclick="removeAiDraft(${i}, '${containerId}', '${sourceTag}')" class="text-red-500 font-semibold">Xóa dòng</button>
         </div>
         <div class="grid grid-cols-2 gap-2">
-          <input type="number" value="${d.amount || 0}" onchange="state.aiDrafts[${i}].amount=Number(this.value)" class="p-2 rounded-lg border bg-white font-bold text-blue-600" />
+          <input type="text" inputmode="numeric" value="${formatAmountExpr(d.amount || 0)}" oninput="onMoneyInput(this); state.aiDrafts[${i}].amount=parseMoney(this.value)" class="p-2 rounded-lg border bg-white font-bold text-blue-600 text-right" />
           <input type="date" value="${d.date || getTodayDate()}" onchange="state.aiDrafts[${i}].date=this.value" class="p-2 rounded-lg border bg-white" />
         </div>
         <div class="grid grid-cols-2 gap-2">
@@ -832,8 +855,8 @@ function openAccountModal(accId = null) {
         <div><label class="text-xs text-slate-500">Icon (Emoji)</label><input id="mAccIcon" value="${acc.icon}" class="w-full mt-1 p-2.5 border rounded-xl"></div>
       </div>
       <div class="grid grid-cols-2 gap-2">
-        <div><label class="text-xs text-slate-500">Số dư ban đầu</label><input id="mAccInit" type="number" value="${acc.initial_balance}" class="w-full mt-1 p-2.5 border rounded-xl"></div>
-        <div><label class="text-xs text-slate-500">Hạn mức (nếu là Thẻ)</label><input id="mAccLimit" type="number" value="${acc.credit_limit}" class="w-full mt-1 p-2.5 border rounded-xl"></div>
+        <div><label class="text-xs text-slate-500">Số dư ban đầu</label><input id="mAccInit" type="text" inputmode="decimal" value="${formatAmountExpr(acc.initial_balance)}" oninput="onMoneyInput(this, true)" class="w-full mt-1 p-2.5 border rounded-xl text-right font-semibold"></div>
+        <div><label class="text-xs text-slate-500">Hạn mức (nếu là Thẻ)</label><input id="mAccLimit" type="text" inputmode="numeric" value="${formatAmountExpr(acc.credit_limit)}" oninput="onMoneyInput(this)" class="w-full mt-1 p-2.5 border rounded-xl text-right font-semibold"></div>
       </div>
       <div><label class="text-xs text-slate-500">Ghi chú</label><input id="mAccNote" value="${acc.note || ''}" class="w-full mt-1 p-2.5 border rounded-xl"></div>
       <div class="flex gap-2 pt-2">
@@ -850,8 +873,8 @@ async function saveAccount(accId) {
     name: document.getElementById('mAccName').value.trim(),
     type: document.getElementById('mAccType').value,
     icon: document.getElementById('mAccIcon').value.trim() || '💳',
-    initial_balance: Number(document.getElementById('mAccInit').value) || 0,
-    credit_limit: Number(document.getElementById('mAccLimit').value) || 0,
+    initial_balance: parseMoney(document.getElementById('mAccInit').value),
+    credit_limit: parseMoney(document.getElementById('mAccLimit').value),
     note: document.getElementById('mAccNote').value.trim(),
     returnMonth: state.month
   };
@@ -875,7 +898,7 @@ function openBudgetModal() {
           ${expParents.map(c => `<option value="${c.id}">${c.icon} ${c.name}</option>`).join('')}
         </select>
       </div>
-      <div><label class="text-xs text-slate-500">Số tiền hạn mức tháng (VNĐ)</label><input id="mBdgAmt" type="number" placeholder="VD: 5000000" class="w-full mt-1 p-2.5 border rounded-xl"></div>
+      <div><label class="text-xs text-slate-500">Số tiền hạn mức tháng (VNĐ)</label><input id="mBdgAmt" type="text" inputmode="numeric" placeholder="VD: 5.000.000" oninput="onMoneyInput(this)" class="w-full mt-1 p-2.5 border rounded-xl text-right font-semibold"></div>
       <div class="flex gap-2 pt-2">
         <button onclick="closeGenericModal()" class="flex-1 py-3 rounded-xl bg-slate-100 font-semibold">Hủy</button>
         <button onclick="saveBudget()" class="flex-1 py-3 rounded-xl bg-blue-600 text-white font-bold">Lưu hạn mức</button>
@@ -885,7 +908,7 @@ function openBudgetModal() {
 }
 
 async function saveBudget() {
-  const limit_amount = Number(document.getElementById('mBdgAmt').value);
+  const limit_amount = parseMoney(document.getElementById('mBdgAmt').value);
   if (!limit_amount || limit_amount <= 0) return showToast('Nhập số tiền > 0');
   try {
     const res = await callApi('upsertBudget', {

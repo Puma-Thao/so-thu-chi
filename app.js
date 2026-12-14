@@ -6,7 +6,6 @@ const state = {
   hideBalance: localStorage.getItem('stcg_hide_bal') === '1',
   tab: 'dashboard',
   month: getTodayMonth(),
-  sheetUrl: '',
   accounts: [],
   categories: [],
   transactions: [],
@@ -75,7 +74,7 @@ function fmtDisplayMonth(ym) {
   const [y, m] = ym.split('-');
   return `${m}/${y}`;
 }
-function showToast(msg, ms = 2400) {
+function showToast(msg, ms = 2200) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.classList.remove('hidden');
@@ -83,10 +82,47 @@ function showToast(msg, ms = 2400) {
   el._t = setTimeout(() => el.classList.add('hidden'), ms);
 }
 
-/* ==================== GỌI API GOOGLE APPS SCRIPT ==================== */
-async function callApi(action, payload = {}) {
+/* ==================== KẾT NỐI SUPABASE SIÊU TỐC (< 150ms) ==================== */
+async function callSupabaseRpc(fnName, params = {}) {
+  const baseUrl = (APP_CONFIG.SUPABASE_URL || '').replace(/\/$/, '');
+  const apiKey = (APP_CONFIG.SUPABASE_KEY || '').trim();
+  if (!baseUrl || !apiKey || apiKey.includes('DAN_PUBLISHABLE')) {
+    throw new Error('Bạn chưa dán SUPABASE_KEY vào file config.js!');
+  }
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'apikey': apiKey
+  };
+  if (apiKey.startsWith('eyJ')) {
+    headers['Authorization'] = 'Bearer ' + apiKey;
+  }
+
+  const res = await fetch(`${baseUrl}/rest/v1/rpc/${fnName}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(params)
+  });
+
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+
+  if (!res.ok) {
+    const msg = (data && data.message) ? data.message : ('Lỗi Supabase (' + res.status + ')');
+    if (msg.includes('UNAUTHORIZED')) {
+      lockApp();
+      throw new Error('Mã PIN không đúng.');
+    }
+    throw new Error(msg);
+  }
+  return data;
+}
+
+/* ==================== KẾT NỐI CỔNG AI (GOOGLE APPS SCRIPT) ==================== */
+async function callAiApi(action, payload = {}) {
   if (!APP_CONFIG.API_URL || APP_CONFIG.API_URL.includes('DAN_LINK')) {
-    throw new Error('Bạn chưa dán đường link Web App vào file config.js!');
+    throw new Error('Chưa cấu hình API_URL cho tính năng AI trong config.js');
   }
   const res = await fetch(APP_CONFIG.API_URL, {
     method: 'POST',
@@ -94,17 +130,13 @@ async function callApi(action, payload = {}) {
     body: JSON.stringify({ action, pin: state.pin, payload })
   });
   const json = await res.json();
-  if (!json.ok) {
-    if (json.code === 'UNAUTHORIZED') lockApp();
-    throw new Error(json.error || 'Lỗi không xác định từ server');
-  }
-  return json;
+  if (!json.ok) throw new Error(json.error || 'Lỗi phân tích AI');
+  return json.data;
 }
 
 function applyServerData(data) {
   if (!data) return;
   if (data.month) state.month = data.month;
-  if (data.sheet_url) state.sheetUrl = data.sheet_url;
   if (data.accounts) state.accounts = data.accounts;
   if (data.categories) state.categories = data.categories;
   if (data.transactions) state.transactions = data.transactions;
@@ -132,13 +164,13 @@ function clearPin() { pinBuffer = ''; updatePinDots(); }
 
 async function verifyPinAndEnter() {
   const errEl = document.getElementById('pinError');
-  errEl.textContent = 'Đang xác thực & đồng bộ...';
+  errEl.textContent = 'Đang mở khóa...';
   errEl.className = 'text-xs text-blue-600 h-5 text-center font-medium';
   state.pin = pinBuffer;
 
   try {
-    const res = await callApi('verifyPin', { month: state.month });
-    applyServerData(res.data);
+    const data = await callSupabaseRpc('rpc_sync_all', { p_pin: state.pin, p_month: state.month });
+    applyServerData(data);
     state.unlocked = true;
     document.getElementById('pinScreen').classList.add('hidden');
     document.getElementById('appShell').classList.remove('hidden');
@@ -192,10 +224,9 @@ async function changeMonth(delta) {
   const dt = new Date(y, m - 1 + delta, 1);
   state.month = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
   document.getElementById('monthDisplay').textContent = fmtDisplayMonth(state.month);
-  showToast('Đang tải tháng ' + fmtDisplayMonth(state.month) + '...');
   try {
-    const res = await callApi('getMonthData', { month: state.month });
-    applyServerData(res.data);
+    const data = await callSupabaseRpc('rpc_sync_all', { p_pin: state.pin, p_month: state.month });
+    applyServerData(data);
     renderCurrentTab();
   } catch (e) {
     showToast('Lỗi: ' + e.message);
@@ -203,12 +234,11 @@ async function changeMonth(delta) {
 }
 
 async function syncAllData(notify = false) {
-  if (notify) showToast('Đang đồng bộ dữ liệu...');
   try {
-    const res = await callApi('syncAll', { month: state.month });
-    applyServerData(res.data);
+    const data = await callSupabaseRpc('rpc_sync_all', { p_pin: state.pin, p_month: state.month });
+    applyServerData(data);
     renderCurrentTab();
-    if (notify) showToast('Đã đồng bộ xong!');
+    if (notify) showToast('⚡ Đã đồng bộ xong!');
   } catch (e) {
     showToast('Lỗi đồng bộ: ' + e.message);
   }
@@ -251,8 +281,8 @@ function getCategorySpentInMonth(catId) {
 
 function renderDashboard(el) {
   const activeAccs = state.accounts.filter(a => a.is_active);
-  const totalAssets = activeAccs.filter(a => a.type !== 'CREDIT').reduce((s, a) => s + a.current_balance, 0);
-  const creditDebt = activeAccs.filter(a => a.type === 'CREDIT').reduce((s, a) => s + Math.max(0, -a.current_balance), 0);
+  const totalAssets = activeAccs.filter(a => a.type !== 'CREDIT').reduce((s, a) => s + Number(a.current_balance || 0), 0);
+  const creditDebt = activeAccs.filter(a => a.type === 'CREDIT').reduce((s, a) => s + Math.max(0, -Number(a.current_balance || 0)), 0);
   const netWorth = totalAssets - creditDebt;
   const totals = getMonthlyTotals();
   const mask = v => state.hideBalance ? '••••••••' : fmtMoney(v);
@@ -276,7 +306,7 @@ function renderDashboard(el) {
           </div>`;
       }).join('');
 
-  const recentTx = state.transactions.slice(0, 15);
+  const recentTx = state.transactions.slice(0, 20);
   const txHtml = recentTx.length === 0
     ? `<div class="text-center py-8 text-slate-400 text-sm">Chưa có giao dịch nào trong tháng ${fmtDisplayMonth(state.month)}</div>`
     : recentTx.map(renderTxRow).join('');
@@ -391,7 +421,7 @@ function renderAccounts(el) {
         <div class="divide-y divide-slate-100">
           ${list.map(a => {
             const isCredit = a.type === 'CREDIT';
-            const used = isCredit ? Math.max(0, -a.current_balance) : 0;
+            const used = isCredit ? Math.max(0, -Number(a.current_balance || 0)) : 0;
             return `
               <div onclick="openAccountModal('${a.id}')" class="py-3 flex items-center justify-between active:bg-slate-50 cursor-pointer">
                 <div class="flex items-center gap-3">
@@ -502,7 +532,7 @@ function renderReports(el) {
   });
 }
 
-/* ==================== TAB 5: KHÁC & CÀI ĐẶT ==================== */
+/* ==================== TAB 5: KHÁC & XUẤT EXCEL ==================== */
 function renderMore(el) {
   el.innerHTML = `
     <div class="bg-white rounded-2xl divide-y divide-slate-100 shadow-sm overflow-hidden text-sm font-medium">
@@ -512,18 +542,42 @@ function renderMore(el) {
       <button onclick="openCategoryModal()" class="w-full px-4 py-3.5 flex items-center justify-between active:bg-slate-50">
         <span>🏷️ Thêm Hạng mục Thu / Chi mới</span><span class="text-slate-400">›</span>
       </button>
-      ${state.sheetUrl ? `
-        <a href="${state.sheetUrl}" target="_blank" class="w-full px-4 py-3.5 flex items-center justify-between active:bg-slate-50 text-emerald-600">
-          <span>📗 Mở file Google Sheets gốc (Xuất Excel)</span><span>↗</span>
-        </a>` : ''}
+      <button onclick="exportExcelCsv()" class="w-full px-4 py-3.5 flex items-center justify-between active:bg-slate-50 text-emerald-600">
+        <span>📥 Xuất toàn bộ dữ liệu ra Excel (.csv)</span><span>↓</span>
+      </button>
       <button onclick="syncAllData(true)" class="w-full px-4 py-3.5 flex items-center justify-between active:bg-slate-50">
-        <span>🔄 Đồng bộ lại dữ liệu từ Server</span><span class="text-slate-400">›</span>
+        <span>🔄 Đồng bộ lại dữ liệu từ Supabase</span><span class="text-slate-400">›</span>
       </button>
       <button onclick="lockApp()" class="w-full px-4 py-3.5 flex items-center justify-between active:bg-slate-50 text-red-600">
         <span>🔒 Khóa ứng dụng ngay</span><span>›</span>
       </button>
     </div>
   `;
+}
+
+async function exportExcelCsv() {
+  showToast('Đang xuất file Excel...');
+  try {
+    const rows = await callSupabaseRpc('rpc_export_csv', { p_pin: state.pin });
+    if (!rows || !rows.length) return showToast('Chưa có giao dịch nào để xuất');
+    const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const header = ['Ngày', 'Giờ', 'Loại', 'Số tiền', 'Tài khoản', 'Đến tài khoản', 'Hạng mục', 'Ghi chú', 'Nguồn'];
+    const lines = [header.map(esc).join(',')];
+    rows.forEach(r => {
+      lines.push([r.date, r.time, r.type, r.amount, r.account, r.to_account, r.category, r.note, r.source].map(esc).join(','));
+    });
+    // UTF-8 BOM để mở trực tiếp trên Excel tiếng Việt không bị lỗi font
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `SoThuChi_${getTodayDate()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('✅ Đã tải file Excel (.csv)!');
+  } catch (e) {
+    showToast('Lỗi xuất file: ' + e.message);
+  }
 }
 
 /* ==================== BỘ CHỌN HẠNG MỤC KIỂU MISA (HAY DÙNG + TÌM KIẾM + LƯỚI ICON) ==================== */
@@ -538,7 +592,6 @@ function getFrequentCategories(type, limit = 6) {
   const sorted = [...activeCats].sort((a, b) => {
     const diff = (counts[b.id] || 0) - (counts[a.id] || 0);
     if (diff !== 0) return diff;
-    // Ưu tiên hạng mục con phổ biến trước nếu chưa có lịch sử
     const aChild = a.parent_id ? 1 : 0;
     const bChild = b.parent_id ? 1 : 0;
     if (bChild !== aChild) return bChild - aChild;
@@ -621,7 +674,6 @@ function renderCategoryPickerList(query = '') {
 
   let html = '';
 
-  // 1. Dãy "Hay dùng" (chỉ hiện khi không gõ tìm kiếm)
   if (!qNorm) {
     const frequent = getFrequentCategories(type, 6);
     if (frequent.length > 0) {
@@ -635,7 +687,6 @@ function renderCategoryPickerList(query = '') {
     }
   }
 
-  // 2. Các nhóm Hạng mục (Lưới 4 cột Icon + Tên)
   let matchCount = 0;
   parents.forEach(p => {
     const children = activeCats.filter(c => c.parent_id === p.id).sort((a, b) => a.sort_order - b.sort_order);
@@ -646,7 +697,6 @@ function renderCategoryPickerList(query = '') {
 
     if (!parentMatch && matchedChildren.length === 0) return;
 
-    // Nếu nhóm có con: hiển thị cả mục cha (nếu khớp) và các mục con khớp
     const tiles = [];
     if (!qNorm) {
       if (children.length === 0) tiles.push(p);
@@ -670,12 +720,8 @@ function renderCategoryPickerList(query = '') {
   });
 
   if (matchCount === 0) {
-    html = `
-      <div class="text-center py-12 text-slate-400 text-sm">
-        Không tìm thấy hạng mục nào khớp với "<b>${query}</b>"
-      </div>`;
+    html = `<div class="text-center py-12 text-slate-400 text-sm">Không tìm thấy hạng mục nào khớp với "<b>${query}</b>"</div>`;
   }
-
   document.getElementById('catPickerBody').innerHTML = html;
 }
 
@@ -819,20 +865,19 @@ async function submitManualTx() {
     to_account_id,
     category_id: (state.txType === 'EXPENSE' || state.txType === 'INCOME') ? state.selectedCategoryId : '',
     note: document.getElementById('txNote').value.trim(),
-    created_by: '',
     source: 'MANUAL'
   };
 
   const btn = document.getElementById('btnSaveManual');
   btn.disabled = true; btn.textContent = 'Đang lưu...';
   try {
-    const action = state.editingTxId ? 'updateTransaction' : 'saveTransactions';
-    const payload = state.editingTxId ? { ...txObj, returnMonth: state.month } : { transactions: [txObj], returnMonth: state.month };
-    const res = await callApi(action, payload);
-    applyServerData(res.data);
+    const data = state.editingTxId
+      ? await callSupabaseRpc('rpc_update_transaction', { p_pin: state.pin, p_item: txObj, p_return_month: state.month })
+      : await callSupabaseRpc('rpc_save_transactions', { p_pin: state.pin, p_items: [txObj], p_return_month: state.month });
+    applyServerData(data);
     closeTxModal();
     renderCurrentTab();
-    showToast(state.editingTxId ? '✅ Đã cập nhật giao dịch!' : '✅ Đã ghi!');
+    showToast(state.editingTxId ? '✅ Đã cập nhật!' : '✅ Đã ghi!');
   } catch (e) {
     showToast('Lỗi: ' + e.message);
   } finally {
@@ -843,8 +888,8 @@ async function submitManualTx() {
 async function deleteCurrentTx() {
   if (!state.editingTxId || !confirm('Bạn chắc chắn muốn xóa giao dịch này?')) return;
   try {
-    const res = await callApi('deleteTransaction', { id: state.editingTxId, returnMonth: state.month });
-    applyServerData(res.data);
+    const data = await callSupabaseRpc('rpc_delete_transaction', { p_pin: state.pin, p_id: state.editingTxId, p_return_month: state.month });
+    applyServerData(data);
     closeTxModal();
     renderCurrentTab();
     showToast('Đã xóa giao dịch');
@@ -860,8 +905,7 @@ async function runAiTextParse() {
   const btn = document.getElementById('btnAiText');
   btn.disabled = true; btn.textContent = '⏳ Gemini đang phân tích...';
   try {
-    const res = await callApi('parseWithAI', { text });
-    state.aiDrafts = res.data || [];
+    state.aiDrafts = (await callAiApi('parseWithAI', { text })) || [];
     renderAiDraftCards('aiTextPreview', 'AI_TEXT');
   } catch (e) {
     showToast('Lỗi AI: ' + e.message);
@@ -906,11 +950,10 @@ async function runAiBillParse() {
   const btn = document.getElementById('btnAiBill');
   btn.disabled = true; btn.textContent = '⏳ Gemini đang đọc hóa đơn...';
   try {
-    const res = await callApi('parseWithAI', {
+    state.aiDrafts = (await callAiApi('parseWithAI', {
       imageBase64: state.billImageBase64,
       mimeType: state.billMimeType
-    });
-    state.aiDrafts = res.data || [];
+    })) || [];
     renderAiDraftCards('aiBillPreview', 'AI_BILL');
   } catch (e) {
     showToast('Lỗi đọc hóa đơn: ' + e.message);
@@ -960,15 +1003,14 @@ function removeAiDraft(idx, containerId, sourceTag) {
 
 async function saveAllAiDrafts(sourceTag) {
   if (!state.aiDrafts.length) return;
-  const txs = state.aiDrafts.map(d => ({
-    ...d,
-    created_by: '',
-    source: sourceTag
-  }));
-  showToast('Đang lưu giao dịch...');
+  const txs = state.aiDrafts.map(d => ({ ...d, source: sourceTag }));
   try {
-    const res = await callApi('saveTransactions', { transactions: txs, returnMonth: state.month });
-    applyServerData(res.data);
+    const data = await callSupabaseRpc('rpc_save_transactions', {
+      p_pin: state.pin,
+      p_items: txs,
+      p_return_month: state.month
+    });
+    applyServerData(data);
     closeTxModal();
     renderCurrentTab();
     showToast(`✅ Đã ghi ${txs.length} giao dịch!`);
@@ -1019,23 +1061,22 @@ function openAccountModal(accId = null) {
 }
 
 async function saveAccount(accId) {
-  const payload = {
-    id: accId || undefined,
+  const item = {
+    id: accId || '',
     name: document.getElementById('mAccName').value.trim(),
     type: document.getElementById('mAccType').value,
     icon: document.getElementById('mAccIcon').value.trim() || '💳',
     initial_balance: parseMoney(document.getElementById('mAccInit').value),
     credit_limit: parseMoney(document.getElementById('mAccLimit').value),
-    note: document.getElementById('mAccNote').value.trim(),
-    returnMonth: state.month
+    note: document.getElementById('mAccNote').value.trim()
   };
-  if (!payload.name) return showToast('Vui lòng nhập tên ví');
+  if (!item.name) return showToast('Vui lòng nhập tên ví');
   try {
-    const res = await callApi('upsertAccount', payload);
-    applyServerData(res.data);
+    const data = await callSupabaseRpc('rpc_upsert_account', { p_pin: state.pin, p_item: item, p_return_month: state.month });
+    applyServerData(data);
     closeGenericModal();
     renderCurrentTab();
-    showToast('Đã lưu tài khoản!');
+    showToast('✅ Đã lưu tài khoản!');
   } catch (e) { showToast('Lỗi: ' + e.message); }
 }
 
@@ -1062,17 +1103,15 @@ async function saveBudget() {
   const limit_amount = parseMoney(document.getElementById('mBdgAmt').value);
   if (!limit_amount || limit_amount <= 0) return showToast('Nhập số tiền > 0');
   try {
-    const res = await callApi('upsertBudget', {
-      month: state.month,
-      category_id: document.getElementById('mBdgCat').value,
-      limit_amount,
-      alert_pct: 80,
-      returnMonth: state.month
+    const data = await callSupabaseRpc('rpc_upsert_budget', {
+      p_pin: state.pin,
+      p_item: { month: state.month, category_id: document.getElementById('mBdgCat').value, limit_amount, alert_pct: 80 },
+      p_return_month: state.month
     });
-    applyServerData(res.data);
+    applyServerData(data);
     closeGenericModal();
     renderCurrentTab();
-    showToast('Đã lưu hạn mức!');
+    showToast('✅ Đã lưu hạn mức!');
   } catch (e) { showToast('Lỗi: ' + e.message); }
 }
 
@@ -1109,20 +1148,23 @@ async function saveCategory() {
   const name = document.getElementById('mCatName').value.trim();
   if (!name) return showToast('Vui lòng nhập tên hạng mục');
   try {
-    const res = await callApi('upsertCategory', {
-      type: document.getElementById('mCatType').value,
-      parent_id: document.getElementById('mCatParent').value,
-      name,
-      icon: document.getElementById('mCatIcon').value.trim() || '📌',
-      returnMonth: state.month
+    const data = await callSupabaseRpc('rpc_upsert_category', {
+      p_pin: state.pin,
+      p_item: {
+        type: document.getElementById('mCatType').value,
+        parent_id: document.getElementById('mCatParent').value,
+        name,
+        icon: document.getElementById('mCatIcon').value.trim() || '📌'
+      },
+      p_return_month: state.month
     });
-    applyServerData(res.data);
+    applyServerData(data);
     closeGenericModal();
     if (!document.getElementById('catPickerModal').classList.contains('hidden')) {
       renderCategoryPickerList(document.getElementById('catSearchInput').value);
     }
     renderQuickRecentCats();
-    showToast('Đã thêm hạng mục!');
+    showToast('✅ Đã thêm hạng mục!');
   } catch (e) { showToast('Lỗi: ' + e.message); }
 }
 
